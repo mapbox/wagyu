@@ -417,3 +417,34 @@ TEST_CASE("Test crash with two quads") {
     clipper.execute(clip_type::clip_type_union, solution, fill_type::fill_type_non_zero, fill_type::fill_type_non_zero);
     REQUIRE(!solution.empty());
 }
+
+TEST_CASE("diagonal polygon one unit wide is not collapsed by snap rounding") {
+    // Two parallel 45 degree edges one unit apart. Each edge passes exactly
+    // through the corner of the hot pixel around the other edge's endpoint,
+    // without passing through the pixel itself. Snapping each edge to those
+    // hot pixels collapsed this valid polygon, with an area of 7, to nothing.
+    mapbox::geometry::linear_ring<std::int64_t> ring;
+    ring.push_back(mapbox::geometry::point<std::int64_t>(135, 103));
+    ring.push_back(mapbox::geometry::point<std::int64_t>(143, 95));
+    ring.push_back(mapbox::geometry::point<std::int64_t>(143, 96));
+    ring.push_back(mapbox::geometry::point<std::int64_t>(137, 102));
+    ring.push_back(mapbox::geometry::point<std::int64_t>(135, 103));
+
+    mapbox::geometry::wagyu::wagyu<std::int64_t> wagyu;
+    wagyu.add_ring(ring);
+
+    mapbox::geometry::multi_polygon<std::int64_t> solution;
+    wagyu.execute(mapbox::geometry::wagyu::clip_type_union, solution, mapbox::geometry::wagyu::fill_type_positive,
+                  mapbox::geometry::wagyu::fill_type_positive);
+
+    REQUIRE(solution.size() == 1);
+    REQUIRE(solution[0].size() == 1);
+
+    double area = 0;
+    auto const& r = solution[0][0];
+    for (std::size_t i = 0; i + 1 < r.size(); ++i) {
+        area += static_cast<double>(r[i].x) * static_cast<double>(r[i + 1].y) -
+                static_cast<double>(r[i + 1].x) * static_cast<double>(r[i].y);
+    }
+    CHECK(std::fabs(area / 2) == 7);
+}
