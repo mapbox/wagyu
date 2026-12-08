@@ -16,6 +16,7 @@
 #endif
 
 #include <algorithm>
+#include <functional>
 
 #include <mapbox/geometry/wagyu/active_bound_list.hpp>
 #include <mapbox/geometry/wagyu/config.hpp>
@@ -210,6 +211,22 @@ inline void get_edge_half_open_x_range(edge<T> const& edge, const T current_y, T
     }
 }
 
+// Whether an edge must still be snapped to a hot pixel whose corner it only
+// touches: when the edge intersects some other edge, or when the hot pixel is
+// the rounded location of an intersection.
+template <typename T>
+bool snap_to_corner_touch(ring_manager<T>& rings, edge<T> const& e, mapbox::geometry::point<T> const& pt) {
+    if (!rings.intersections_sorted) {
+        std::sort(rings.intersected_edges.begin(), rings.intersected_edges.end(), std::less<edge<T> const*>());
+        std::sort(rings.intersection_hot_pixels.begin(), rings.intersection_hot_pixels.end(), hot_pixel_sorter<T>());
+        rings.intersections_sorted = true;
+    }
+    return std::binary_search(rings.intersected_edges.begin(), rings.intersected_edges.end(), &e,
+                              std::less<edge<T> const*>()) ||
+           std::binary_search(rings.intersection_hot_pixels.begin(), rings.intersection_hot_pixels.end(), pt,
+                              hot_pixel_sorter<T>());
+}
+
 template <typename T>
 void hot_pixel_set_left_to_right(T y,
                                  T start_x,
@@ -227,9 +244,8 @@ void hot_pixel_set_left_to_right(T y,
     // wide would collapse to nothing. Only the pixels at either end of the
     // outward rounded range can be ones whose corners the edge only touches.
     edge_x_range<T> const range = get_edge_x_range(*(bnd.current_edge), y);
-    bool const skip_corner_touches = !rings.snap_all_corners && !bnd.current_edge->intersected;
-    bool const skip_min = skip_corner_touches && range.min_corner_touch;
-    bool const skip_max = skip_corner_touches && range.max_corner_touch;
+    bool const skip_min = !rings.snap_all_corners && range.min_corner_touch;
+    bool const skip_max = !rings.snap_all_corners && range.max_corner_touch;
     T x_min = range.min;
     T x_max = range.max;
     if (rings.snap_all_corners) {
@@ -248,8 +264,7 @@ void hot_pixel_set_left_to_right(T y,
             continue;
         }
         if (((skip_min && itr->x == range.min) || (skip_max && itr->x == range.max)) &&
-            !std::binary_search(rings.intersection_hot_pixels.begin(), rings.intersection_hot_pixels.end(), *itr,
-                                hot_pixel_sorter<T>())) {
+            !snap_to_corner_touch(rings, *(bnd.current_edge), *itr)) {
             continue;
         }
         point_ptr<T> op = bnd.ring->points;
@@ -283,9 +298,8 @@ void hot_pixel_set_right_to_left(T y,
     // wide would collapse to nothing. Only the pixels at either end of the
     // outward rounded range can be ones whose corners the edge only touches.
     edge_x_range<T> const range = get_edge_x_range(*(bnd.current_edge), y);
-    bool const skip_corner_touches = !rings.snap_all_corners && !bnd.current_edge->intersected;
-    bool const skip_min = skip_corner_touches && range.min_corner_touch;
-    bool const skip_max = skip_corner_touches && range.max_corner_touch;
+    bool const skip_min = !rings.snap_all_corners && range.min_corner_touch;
+    bool const skip_max = !rings.snap_all_corners && range.max_corner_touch;
     T x_min = range.min;
     T x_max = range.max;
     if (rings.snap_all_corners) {
@@ -304,8 +318,7 @@ void hot_pixel_set_right_to_left(T y,
             continue;
         }
         if (((skip_min && itr->x == range.min) || (skip_max && itr->x == range.max)) &&
-            !std::binary_search(rings.intersection_hot_pixels.begin(), rings.intersection_hot_pixels.end(), *itr,
-                                hot_pixel_sorter<T>())) {
+            !snap_to_corner_touch(rings, *(bnd.current_edge), *itr)) {
             continue;
         }
         point_ptr<T> op = bnd.ring->points;
@@ -327,10 +340,6 @@ void sort_hot_pixels(ring_manager<T>& rings) {
     std::sort(rings.hot_pixels.begin(), rings.hot_pixels.end(), hot_pixel_sorter<T>());
     auto last = std::unique(rings.hot_pixels.begin(), rings.hot_pixels.end());
     rings.hot_pixels.erase(last, rings.hot_pixels.end());
-
-    std::sort(rings.intersection_hot_pixels.begin(), rings.intersection_hot_pixels.end(), hot_pixel_sorter<T>());
-    last = std::unique(rings.intersection_hot_pixels.begin(), rings.intersection_hot_pixels.end());
-    rings.intersection_hot_pixels.erase(last, rings.intersection_hot_pixels.end());
 }
 
 template <typename T>
@@ -397,9 +406,14 @@ void add_to_hot_pixels(mapbox::geometry::point<T> const& pt, ring_manager<T>& ri
 }
 
 template <typename T>
-void add_intersection_to_hot_pixels(mapbox::geometry::point<T> const& pt, ring_manager<T>& rings) {
+void add_intersection_to_hot_pixels(mapbox::geometry::point<T> const& pt,
+                                    edge<T> const& e1,
+                                    edge<T> const& e2,
+                                    ring_manager<T>& rings) {
     rings.hot_pixels.push_back(pt);
     rings.intersection_hot_pixels.push_back(pt);
+    rings.intersected_edges.push_back(&e1);
+    rings.intersected_edges.push_back(&e2);
 }
 
 template <typename T>

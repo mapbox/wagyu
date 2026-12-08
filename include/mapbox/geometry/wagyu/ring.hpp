@@ -31,6 +31,9 @@ namespace geometry {
 namespace wagyu {
 
 template <typename T>
+struct edge;
+
+template <typename T>
 double area_from_point(point_ptr<T> op, std::size_t& size, mapbox::geometry::box<T>& bbox) {
     point_ptr<T> startOp = op;
     size = 0;
@@ -159,9 +162,18 @@ struct ring_manager {
     ring_vector<T> children;
     point_vector<T> all_points;
     hot_pixel_vector<T> hot_pixels;
-    // The hot pixels that are the rounded locations of intersections, sorted,
-    // which edges must be snapped to even if they only touch their corners
+    // The hot pixels that are the rounded locations of intersections, which
+    // edges must be snapped to even if they only touch their corners
     hot_pixel_vector<T> intersection_hot_pixels;
+    // The edges that intersect any other edge. An edge that does not intersect
+    // any other edge is not snapped to hot pixels whose corners it only
+    // touches. This is kept here rather than in each edge so that edges stay
+    // as small as they were.
+    std::vector<edge<T> const*> intersected_edges;
+    // Whether intersection_hot_pixels and intersected_edges have been sorted.
+    // They're only needed for the rare corner touches, so they're only sorted
+    // when they're first needed.
+    bool intersections_sorted = false;
     // Snapping to a common set of hot pixels shared with other geometries:
     // treat pixels as half-open, and don't skip any corner touches that remain
     bool snap_all_corners = false;
@@ -179,6 +191,7 @@ struct ring_manager {
           all_points(),
           hot_pixels(),
           intersection_hot_pixels(),
+          intersected_edges(),
           current_hp_itr(hot_pixels.end()),
           points(),
           rings(),
