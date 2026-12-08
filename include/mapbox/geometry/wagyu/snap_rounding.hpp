@@ -185,6 +185,7 @@ void build_hot_pixels(local_minimum_list<T>& minima_list, ring_manager<T>& manag
     }
     preallocate_point_memory(manager, manager.hot_pixels.size());
     sort_hot_pixels(manager);
+    manager.minima_list = &minima_list;
 }
 } // namespace wagyu
 } // namespace geometry

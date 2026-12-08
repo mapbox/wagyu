@@ -449,3 +449,150 @@ TEST_CASE("diagonal polygon one unit wide is not collapsed by snap rounding") {
     }
     CHECK(std::abs(twice_area) == 14);
 }
+
+namespace {
+
+std::int64_t
+cross(mapbox::geometry::point<T> const& o, mapbox::geometry::point<T> const& a, mapbox::geometry::point<T> const& b) {
+    return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+}
+
+std::int64_t
+dot(mapbox::geometry::point<T> const& o, mapbox::geometry::point<T> const& a, mapbox::geometry::point<T> const& b) {
+    return (a.x - o.x) * (b.x - o.x) + (a.y - o.y) * (b.y - o.y);
+}
+
+// Whether two segments cross, or overlap on the same line, other than at a
+// shared end point.
+bool segments_conflict(mapbox::geometry::point<T> const& a1,
+                       mapbox::geometry::point<T> const& a2,
+                       mapbox::geometry::point<T> const& b1,
+                       mapbox::geometry::point<T> const& b2) {
+    std::int64_t const d1 = cross(a1, a2, b1);
+    std::int64_t const d2 = cross(a1, a2, b2);
+    std::int64_t const d3 = cross(b1, b2, a1);
+    std::int64_t const d4 = cross(b1, b2, a2);
+    if (d1 == 0 && d2 == 0) {
+        // On the same line: they overlap if an end point of one lies strictly
+        // inside the other, or if they're the same segment.
+        auto inside = [](mapbox::geometry::point<T> const& p, mapbox::geometry::point<T> const& s1,
+                         mapbox::geometry::point<T> const& s2) { return p != s1 && p != s2 && dot(p, s1, s2) < 0; };
+        return inside(b1, a1, a2) || inside(b2, a1, a2) || inside(a1, b1, b2) || inside(a2, b1, b2) ||
+               (a1 == b1 && a2 == b2) || (a1 == b2 && a2 == b1);
+    }
+    return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}
+
+// A minimal validity check for the output of a clip: no spikes, and no ring
+// edges that cross or overlap other ring edges of the same polygon.
+std::string find_problem(mapbox::geometry::multi_polygon<T> const& solution) {
+    for (auto const& polygon : solution) {
+        std::vector<std::pair<mapbox::geometry::point<T>, mapbox::geometry::point<T>>> segments;
+        for (auto const& ring : polygon) {
+            std::size_t const n = ring.size() - 1; // rings are closed
+            for (std::size_t i = 0; i < n; ++i) {
+                auto const& prev = ring[(i + n - 1) % n];
+                auto const& curr = ring[i];
+                auto const& next = ring[i + 1];
+                if (cross(curr, prev, next) == 0 && dot(curr, prev, next) > 0) {
+                    return "spike at (" + std::to_string(curr.x) + ", " + std::to_string(curr.y) + ")";
+                }
+                segments.emplace_back(curr, next);
+            }
+        }
+        for (std::size_t i = 0; i < segments.size(); ++i) {
+            for (std::size_t j = i + 1; j < segments.size(); ++j) {
+                if (segments_conflict(segments[i].first, segments[i].second, segments[j].first, segments[j].second)) {
+                    return "edges cross or overlap at (" + std::to_string(segments[j].first.x) + ", " +
+                           std::to_string(segments[j].first.y) + ")";
+                }
+            }
+        }
+    }
+    return "";
+}
+
+std::string clip_ring(std::vector<mapbox::geometry::point<T>> points, clip_type ct, fill_type ft) {
+    points.push_back(points.front());
+    mapbox::geometry::polygon<T> polygon;
+    polygon.emplace_back(points.begin(), points.end());
+    mapbox::geometry::wagyu::wagyu<T> wagyu;
+    wagyu.add_polygon(polygon, polygon_type_subject);
+    mapbox::geometry::multi_polygon<T> solution;
+    try {
+        wagyu.execute(ct, solution, ft, fill_type_even_odd);
+    } catch (std::exception const& ex) {
+        return std::string("exception: ") + ex.what();
+    }
+    return find_problem(solution);
+}
+
+} // namespace
+
+TEST_CASE("an edge snapped to one hot pixel whose corner it touches is snapped to all of them") {
+    // In each ring, a 45 degree edge passes through the corners of several hot
+    // pixels, and only one or two of them come from intersections. Snapping the
+    // edge to those moved it onto the line through the centers of the others,
+    // and skipping the others made the result invalid.
+    CHECK(clip_ring({ { 14, 41 }, { 15, 27 }, { 13, 43 }, { 19, 37 }, { 42, 11 }, { 7, 49 }, { 1, 0 }, { 26, 30 } },
+                    clip_type_difference, fill_type_even_odd) == "");
+    CHECK(clip_ring({ { 18, 43 }, { 45, 22 }, { 27, 40 }, { 27, 0 }, { 39, 27 }, { 2, 10 }, { 17, 49 }, { 33, 33 } },
+                    clip_type_x_or, fill_type_positive) == "");
+    CHECK(clip_ring({ { 16, 7 },
+                      { 0, 22 },
+                      { 17, 5 },
+                      { 30, 34 },
+                      { 21, 1 },
+                      { 10, 12 },
+                      { 47, 5 },
+                      { 4, 16 },
+                      { 26, 7 },
+                      { 17, 5 },
+                      { 37, 14 } },
+                    clip_type_x_or, fill_type_even_odd) == "");
+}
+
+TEST_CASE("edges that overlap on the same line are snapped to hot pixels whose corners they touch the same way") {
+    // In each ring, two 45 degree edges overlap on the same line, and only one
+    // of them intersects other edges. Snapping only that one to a hot pixel
+    // whose corner both touch separated them.
+    CHECK(clip_ring({ { 0, 33 },
+                      { 8, 27 },
+                      { 23, 12 },
+                      { 9, 27 },
+                      { 45, 29 },
+                      { 19, 3 },
+                      { 14, 21 },
+                      { 2, 33 },
+                      { 49, 17 },
+                      { 27, 44 } },
+                    clip_type_x_or, fill_type_non_zero) == "");
+    CHECK(clip_ring({ { 27, 47 },
+                      { 46, 0 },
+                      { 17, 29 },
+                      { 37, 7 },
+                      { 35, 11 },
+                      { 40, 6 },
+                      { 33, 36 },
+                      { 20, 18 },
+                      { 39, 6 },
+                      { 2, 22 } },
+                    clip_type_x_or, fill_type_non_zero) == "");
+}
+
+TEST_CASE("edges with coordinates beyond LOW_RANGE are snapped to all hot pixels whose corners they touch") {
+    // The rings of the two test cases above, moved beyond LOW_RANGE, where the
+    // integer arithmetic that finds edges to snap at corners could overflow.
+    std::vector<mapbox::geometry::point<T>> ring1 = { { 14, 41 }, { 15, 27 }, { 13, 43 }, { 19, 37 },
+                                                      { 42, 11 }, { 7, 49 },  { 1, 0 },   { 26, 30 } };
+    std::vector<mapbox::geometry::point<T>> ring2 = { { 0, 33 }, { 8, 27 },  { 23, 12 }, { 9, 27 },  { 45, 29 },
+                                                      { 19, 3 }, { 14, 21 }, { 2, 33 },  { 49, 17 }, { 27, 44 } };
+    for (auto* ring : { &ring1, &ring2 }) {
+        for (auto& p : *ring) {
+            p.x += mapbox::geometry::wagyu::LOW_RANGE;
+            p.y -= mapbox::geometry::wagyu::LOW_RANGE;
+        }
+    }
+    CHECK(clip_ring(ring1, clip_type_difference, fill_type_even_odd) == "");
+    CHECK(clip_ring(ring2, clip_type_x_or, fill_type_non_zero) == "");
+}
