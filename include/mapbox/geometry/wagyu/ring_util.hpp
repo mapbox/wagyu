@@ -74,130 +74,102 @@ struct hot_pixel_sorter {
     }
 };
 
+// Round to the nearest integer, and a value exactly halfway between two integers
+// down (round_towards_min) or up (round_towards_max). The two-argument versions
+// also report whether the value was halfway. The x range of the hot pixels that
+// an edge passes through within a row is found by rounding the x range that the
+// edge covers within the row outward this way. At an end that is halfway, the
+// edge only touches the corner of the pixel there, without passing through it.
 template <typename T>
-T round_towards_min(double val) {
+T round_towards_min(double val, bool& corner_touch) {
     // 0.5 rounds to 0
     // 0.0 rounds to 0
     // -0.5 rounds to -1
     double half = std::floor(val) + 0.5;
     if (values_are_equal(val, half)) {
-        return static_cast<T>(std::floor(val));
+        T const rounded = static_cast<T>(std::floor(val));
+        corner_touch = rounded != static_cast<T>(std::ceil(val));
+        return rounded;
     } else {
+        corner_touch = false;
         return static_cast<T>(std::llround(val));
     }
+}
+
+template <typename T>
+T round_towards_max(double val, bool& corner_touch) {
+    // 0.5 rounds to 1
+    // 0.0 rounds to 0
+    // -0.5 rounds to 0
+    double half = std::floor(val) + 0.5;
+    if (values_are_equal(val, half)) {
+        T const rounded = static_cast<T>(std::ceil(val));
+        corner_touch = rounded != static_cast<T>(std::floor(val));
+        return rounded;
+    } else {
+        corner_touch = false;
+        return static_cast<T>(std::llround(val));
+    }
+}
+
+template <typename T>
+T round_towards_min(double val) {
+    bool corner_touch;
+    return round_towards_min<T>(val, corner_touch);
 }
 
 template <typename T>
 T round_towards_max(double val) {
-    // 0.5 rounds to 1
-    // 0.0 rounds to 0
-    // -0.5 rounds to 0
-    double half = std::floor(val) + 0.5;
-    if (values_are_equal(val, half)) {
-        return static_cast<T>(std::ceil(val));
-    } else {
-        return static_cast<T>(std::llround(val));
-    }
-}
-
-// The x range of the hot pixels that an edge passes through within a row is
-// found by rounding the x range that the edge covers within the row outward.
-// When an end of that range is exactly halfway between two integers, the edge
-// only touches the corner of the pixel beyond it. These round such a value
-// inward instead, to exclude that pixel, for the cases where it should be.
-template <typename T>
-T round_inward_min(double val) {
-    // 0.5 rounds to 1
-    // 0.0 rounds to 0
-    // -0.5 rounds to 0
-    double half = std::floor(val) + 0.5;
-    if (values_are_equal(val, half)) {
-        return static_cast<T>(std::ceil(val));
-    } else {
-        return static_cast<T>(std::llround(val));
-    }
+    bool corner_touch;
+    return round_towards_max<T>(val, corner_touch);
 }
 
 template <typename T>
-T round_inward_max(double val) {
-    // 0.5 rounds to 0
-    // 0.0 rounds to 0
-    // -0.5 rounds to -1
-    double half = std::floor(val) + 0.5;
-    if (values_are_equal(val, half)) {
-        return static_cast<T>(std::floor(val));
-    } else {
-        return static_cast<T>(std::llround(val));
-    }
-}
+struct edge_x_range {
+    T min;
+    T max;
+    // Whether the edge only touches the corner of the pixel at min or max
+    bool min_corner_touch;
+    bool max_corner_touch;
+};
 
+// The range of columns of hot pixels that an edge passes through within a row,
+// treating each pixel as closed, [x - 0.5, x + 0.5] by [y - 0.5, y + 0.5].
 template <typename T>
-inline T get_edge_min_x(edge<T> const& edge, const T current_y, bool inward = false) {
+inline edge_x_range<T> get_edge_x_range(edge<T> const& edge, const T current_y) {
+    edge_x_range<T> range{ edge.bot.x, edge.bot.x, false, false };
     if (is_horizontal(edge)) {
-        if (edge.bot.x < edge.top.x) {
-            return edge.bot.x;
-        } else {
-            return edge.top.x;
-        }
-    } else if (edge.dx > 0.0) {
-        if (current_y == edge.top.y) {
-            return edge.top.x;
-        } else {
-            double lower_range_y = static_cast<double>(current_y - edge.bot.y) - 0.5;
-            double return_val = static_cast<double>(edge.bot.x) + edge.dx * lower_range_y;
-            T value = inward ? round_inward_min<T>(return_val) : round_towards_min<T>(return_val);
-            return value;
-        }
-    } else {
-        if (current_y == edge.bot.y) {
-            return edge.bot.x;
-        } else {
-            double return_val =
-                static_cast<double>(edge.bot.x) + edge.dx * (static_cast<double>(current_y - edge.bot.y) + 0.5);
-            T value = inward ? round_inward_min<T>(return_val) : round_towards_min<T>(return_val);
-            return value;
-        }
+        range.min = std::min(edge.bot.x, edge.top.x);
+        range.max = std::max(edge.bot.x, edge.top.x);
+        return range;
     }
-}
-
-template <typename T>
-inline T get_edge_max_x(edge<T> const& edge, const T current_y, bool inward = false) {
-    if (is_horizontal(edge)) {
-        if (edge.bot.x > edge.top.x) {
-            return edge.bot.x;
-        } else {
-            return edge.top.x;
-        }
-    } else if (edge.dx < 0.0) {
-        if (current_y == edge.top.y) {
-            return edge.top.x;
-        } else {
-            double lower_range_y = static_cast<double>(current_y - edge.bot.y) - 0.5;
-            double return_val = static_cast<double>(edge.bot.x) + edge.dx * lower_range_y;
-            T value = inward ? round_inward_max<T>(return_val) : round_towards_max<T>(return_val);
-            return value;
-        }
+    // The x where the edge crosses the top (y - 0.5) and the bottom (y + 0.5)
+    // of the row. edge.top has the smaller y and edge.bot the larger.
+    double const row_y = static_cast<double>(current_y - edge.bot.y);
+    double const x_at_row_top = static_cast<double>(edge.bot.x) + edge.dx * (row_y - 0.5);
+    double const x_at_row_bot = static_cast<double>(edge.bot.x) + edge.dx * (row_y + 0.5);
+    if (edge.dx > 0.0) {
+        range.min = current_y == edge.top.y ? edge.top.x : round_towards_min<T>(x_at_row_top, range.min_corner_touch);
     } else {
-        if (current_y == edge.bot.y) {
-            return edge.bot.x;
-        } else {
-            double return_val =
-                static_cast<double>(edge.bot.x) + edge.dx * (static_cast<double>(current_y - edge.bot.y) + 0.5);
-            T value = inward ? round_inward_max<T>(return_val) : round_towards_max<T>(return_val);
-            return value;
-        }
+        range.min = current_y == edge.bot.y ? edge.bot.x : round_towards_min<T>(x_at_row_bot, range.min_corner_touch);
     }
+    if (edge.dx < 0.0) {
+        range.max = current_y == edge.top.y ? edge.top.x : round_towards_max<T>(x_at_row_top, range.max_corner_touch);
+    } else {
+        range.max = current_y == edge.bot.y ? edge.bot.x : round_towards_max<T>(x_at_row_bot, range.max_corner_touch);
+    }
+    return range;
 }
 
 // The range of columns of hot pixels that an edge passes through within a row,
 // treating each pixel as half-open, [x - 0.5, x + 0.5) by [y - 0.5, y + 0.5),
 // which is consistent with the rounding of intersection points. Unlike the
-// closed pixels used by get_edge_min_x and get_edge_max_x, a point on the
-// boundary between two pixels belongs to only one of them, so an edge passing
-// diagonally through a corner is not snapped to both of the pixels on either
-// side of the corner. When several geometries are snapped to a common set of
-// hot pixels, snapping to both made edges from different geometries zigzag
-// through the same pixels in different orders and cross each other.
+// closed pixels used by get_edge_x_range, a point on the boundary between two
+// pixels belongs to only one of them, so an edge passing diagonally through a
+// corner is not snapped to both of the pixels on either side of the corner.
+// When several geometries are snapped to a common set of hot pixels, snapping
+// to both made edges from different geometries zigzag through the same pixels
+// in different orders and cross each other.
 template <typename T>
 inline void get_edge_half_open_x_range(edge<T> const& edge, const T current_y, T& x_min, T& x_max) {
     if (is_horizontal(edge)) {
@@ -252,11 +224,14 @@ void hot_pixel_set_left_to_right(T y,
     // location of an intersection, where snapping is needed to keep the result
     // consistent. Otherwise two parallel diagonal edges one unit apart would
     // each be snapped to the other's vertices, and a valid polygon one unit
-    // wide would collapse to nothing.
-    T x_min_inward = get_edge_min_x(*(bnd.current_edge), y, true);
-    T x_max_inward = get_edge_max_x(*(bnd.current_edge), y, true);
-    T x_min = get_edge_min_x(*(bnd.current_edge), y);
-    T x_max = get_edge_max_x(*(bnd.current_edge), y);
+    // wide would collapse to nothing. Only the pixels at either end of the
+    // outward rounded range can be ones whose corners the edge only touches.
+    edge_x_range<T> const range = get_edge_x_range(*(bnd.current_edge), y);
+    bool const skip_corner_touches = !rings.snap_all_corners && !bnd.current_edge->intersected;
+    bool const skip_min = skip_corner_touches && range.min_corner_touch;
+    bool const skip_max = skip_corner_touches && range.max_corner_touch;
+    T x_min = range.min;
+    T x_max = range.max;
     if (rings.snap_all_corners) {
         get_edge_half_open_x_range(*(bnd.current_edge), y, x_min, x_max);
     }
@@ -272,8 +247,7 @@ void hot_pixel_set_left_to_right(T y,
         if (!add_end_point && itr->x == end_x) {
             continue;
         }
-        if ((itr->x < x_min_inward || itr->x > x_max_inward) && !rings.snap_all_corners &&
-            !bnd.current_edge->intersected &&
+        if (((skip_min && itr->x == range.min) || (skip_max && itr->x == range.max)) &&
             !std::binary_search(rings.intersection_hot_pixels.begin(), rings.intersection_hot_pixels.end(), *itr,
                                 hot_pixel_sorter<T>())) {
             continue;
@@ -306,11 +280,14 @@ void hot_pixel_set_right_to_left(T y,
     // location of an intersection, where snapping is needed to keep the result
     // consistent. Otherwise two parallel diagonal edges one unit apart would
     // each be snapped to the other's vertices, and a valid polygon one unit
-    // wide would collapse to nothing.
-    T x_min_inward = get_edge_min_x(*(bnd.current_edge), y, true);
-    T x_max_inward = get_edge_max_x(*(bnd.current_edge), y, true);
-    T x_min = get_edge_min_x(*(bnd.current_edge), y);
-    T x_max = get_edge_max_x(*(bnd.current_edge), y);
+    // wide would collapse to nothing. Only the pixels at either end of the
+    // outward rounded range can be ones whose corners the edge only touches.
+    edge_x_range<T> const range = get_edge_x_range(*(bnd.current_edge), y);
+    bool const skip_corner_touches = !rings.snap_all_corners && !bnd.current_edge->intersected;
+    bool const skip_min = skip_corner_touches && range.min_corner_touch;
+    bool const skip_max = skip_corner_touches && range.max_corner_touch;
+    T x_min = range.min;
+    T x_max = range.max;
     if (rings.snap_all_corners) {
         get_edge_half_open_x_range(*(bnd.current_edge), y, x_min, x_max);
     }
@@ -326,8 +303,7 @@ void hot_pixel_set_right_to_left(T y,
         if (!add_end_point && itr->x == end_x) {
             continue;
         }
-        if ((itr->x < x_min_inward || itr->x > x_max_inward) && !rings.snap_all_corners &&
-            !bnd.current_edge->intersected &&
+        if (((skip_min && itr->x == range.min) || (skip_max && itr->x == range.max)) &&
             !std::binary_search(rings.intersection_hot_pixels.begin(), rings.intersection_hot_pixels.end(), *itr,
                                 hot_pixel_sorter<T>())) {
             continue;
