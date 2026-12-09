@@ -34,11 +34,10 @@ TEST_CASE("a hole that no ring can parent is dropped instead of failing") {
     for (auto const& poly : solution) {
         REQUIRE(poly.size() > 0);
         auto const& r = poly[0];
-        double area = 0;
+        std::int64_t twice_area = 0;
         for (std::size_t i = 0; i + 1 < r.size(); ++i) {
-            area += static_cast<double>(r[i].x) * static_cast<double>(r[i + 1].y) -
-                    static_cast<double>(r[i + 1].x) * static_cast<double>(r[i].y);
+            twice_area += r[i].x * r[i + 1].y - r[i + 1].x * r[i].y;
         }
-        CHECK(area != 0);
+        CHECK(twice_area != 0);
     }
 }
