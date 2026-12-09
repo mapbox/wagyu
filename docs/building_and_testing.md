@@ -4,11 +4,24 @@
 
 * Git
 * make
-* clang++ 3.5 or later or g++-5 or later
+* CMake 3.14 or later
+* A C++14 compiler, e.g. clang++ or g++
+* For the fixture tests, the fuzzer and the benchmarks: Boost and RapidJSON
+* For the benchmarks: Boost.Filesystem and Google Benchmark
 
-#### OS X
+On Ubuntu, install the optional dependencies with:
 
-* Xcode Command Line Tools
+```
+sudo apt-get install libboost-dev libboost-filesystem-dev rapidjson-dev libbenchmark-dev
+```
+
+On macOS, with Homebrew:
+
+```
+brew install boost rapidjson google-benchmark
+```
+
+CMake downloads [mapbox/geometry.hpp](https://github.com/mapbox/geometry.hpp) and [Catch](https://github.com/catchorg/Catch2) when it configures the build. Targets whose dependencies aren't installed are skipped.
 
 ### Steps
 
@@ -20,21 +33,21 @@ cd wagyu
 git submodule update --init
 ```
 
-This will install Mapbox's `mason` package manager as well as [test fixtures](https://github.com/mapnik/geometry-test-data). `mason` is going to install required headers, such as `boost`, `rapidjson`, and `mapbox/geometry`.
+This will install the [test fixtures](https://github.com/mapnik/geometry-test-data).
 
-2. The default `make` builds and runs the tests (`make test`).
+2. Build the library and its tests.
 
 ```
 make
 ```
 
-`make` will build the library with [Catch](https://github.com/philsquared/Catch) test executables. It will then run the Catch unit tests. If they all pass, you should see something like:
+3. Run the tests.
 
 ```
-All tests passed (178 assertions in 13 test cases)
+make test
 ```
 
-Then, it will run the `fixture-tester` executable with all of the geometry tests. If all of these pass, you should see something like:
+This runs the Catch unit tests and, if it was built, the `fixture-tester` executable with all of the geometry tests. The fixture tests print something like:
 
 ```
 ./tests/run-geometry-tests.sh ./fixture-tester
