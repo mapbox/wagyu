@@ -1,7 +1,6 @@
 ## Wagyu Geometry Processing Library
 
-[![Build Status](https://travis-ci.com/mapbox/wagyu.svg?branch=master)](https://travis-ci.com/mapbox/wagyu)
-[![codecov](https://codecov.io/gh/mapbox/wagyu/branch/master/graph/badge.svg)](https://codecov.io/gh/mapbox/wagyu)
+[![CI](https://github.com/mapbox/wagyu/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/mapbox/wagyu/actions/workflows/ci.yml)
 [![hpp-skel](https://raw.githubusercontent.com/mapbox/cpp/master/assets/hpp-skel-badge_blue.svg)](https://github.com/mapbox/hpp-skel)
 
 Wagyu is a general library for the following basic geometric operations:

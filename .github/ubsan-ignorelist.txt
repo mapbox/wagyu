@@ -1,0 +1,5 @@
+# RapidJSON 1.1.0, the latest release, applies an offset to a null pointer in
+# internal/stack.h while parsing the test fixtures. That's fixed on RapidJSON's
+# master branch, but not in a release.
+[undefined]
+fun:*rapidjson*
