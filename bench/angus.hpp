@@ -58,6 +58,7 @@
 // use_deprecated: Enables temporary support for the obsolete functions
 //#define use_deprecated
 
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
