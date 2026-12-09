@@ -4,6 +4,8 @@
 
 #include <mapbox/geometry/wagyu/wagyu.hpp>
 
+#include <cstdlib>
+
 using namespace mapbox::geometry::wagyu;
 using T = std::int64_t;
 
@@ -440,11 +442,10 @@ TEST_CASE("diagonal polygon one unit wide is not collapsed by snap rounding") {
     REQUIRE(solution.size() == 1);
     REQUIRE(solution[0].size() == 1);
 
-    double area = 0;
+    std::int64_t twice_area = 0;
     auto const& r = solution[0][0];
     for (std::size_t i = 0; i + 1 < r.size(); ++i) {
-        area += static_cast<double>(r[i].x) * static_cast<double>(r[i + 1].y) -
-                static_cast<double>(r[i + 1].x) * static_cast<double>(r[i].y);
+        twice_area += r[i].x * r[i + 1].y - r[i + 1].x * r[i].y;
     }
-    CHECK(std::fabs(area / 2) == 7);
+    CHECK(std::abs(twice_area) == 14);
 }
