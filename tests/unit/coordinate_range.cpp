@@ -160,3 +160,20 @@ TEST_CASE("execute handles a self-intersecting ring with long edges far from the
     mapbox::geometry::multi_polygon<T> solution;
     CHECK_NOTHROW(clipper.execute(clip_type_union, solution, fill_type_non_zero, fill_type_even_odd));
 }
+
+TEST_CASE("centroid_of_points is correct when the sum of the coordinates overflows int64") {
+    T const c = HIGH_RANGE;
+    mapbox::geometry::wagyu::point<T> prev(c - 2, c);
+    mapbox::geometry::wagyu::point<T> current(c - 1, c);
+    mapbox::geometry::wagyu::point<T> next(c, c);
+    prev.next = &current;
+    prev.prev = &next;
+    current.prev = &prev;
+    current.next = &next;
+    next.prev = &current;
+    next.next = &prev;
+
+    auto const centroid = centroid_of_points(&current);
+    CHECK(centroid.x == Approx(static_cast<double>(c - 1)));
+    CHECK(centroid.y == Approx(static_cast<double>(c)));
+}

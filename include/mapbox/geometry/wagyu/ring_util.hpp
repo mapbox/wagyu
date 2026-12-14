@@ -1085,8 +1085,8 @@ template <typename T>
 mapbox::geometry::point<double> centroid_of_points(point_ptr<T> edge) {
     point_ptr<T> prev = edge->prev;
     point_ptr<T> next = edge->next;
-    return { static_cast<double>(prev->x + edge->x + next->x) / 3.0,
-             static_cast<double>(prev->y + edge->y + next->y) / 3.0 };
+    return { (static_cast<double>(prev->x) + static_cast<double>(edge->x) + static_cast<double>(next->x)) / 3.0,
+             (static_cast<double>(prev->y) + static_cast<double>(edge->y) + static_cast<double>(next->y)) / 3.0 };
 }
 
 template <typename T>
