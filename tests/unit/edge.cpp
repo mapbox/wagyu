@@ -108,7 +108,5 @@ TEST_CASE("test edge slope calculation - int32_t with possible overflow") {
     mapbox::geometry::point<T2> p4 = { 1100000, 453397504 };
     edge<T2> e1(p1, p2);
     edge<T2> e2(p3, p4);
-    // In the case of an overflow the calculations will lie stating the
-    // slopes are equal when they are not
     CHECK(!slopes_equal(e1, e2));
 }

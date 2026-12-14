@@ -1066,14 +1066,15 @@ template <typename T>
 bool is_convex(point_ptr<T> edge) {
     point_ptr<T> prev = edge->prev;
     point_ptr<T> next = edge->next;
-    T v1x = edge->x - prev->x;
-    T v1y = edge->y - prev->y;
-    T v2x = next->x - edge->x;
-    T v2y = next->y - edge->y;
-    T cross = v1x * v2y - v2x * v1y;
-    if (cross < 0 && edge->ring->area() > 0) {
+    std::int64_t const v1x = edge->x - prev->x;
+    std::int64_t const v1y = edge->y - prev->y;
+    std::int64_t const v2x = next->x - edge->x;
+    std::int64_t const v2y = next->y - edge->y;
+    auto const lhs = detail::cross_product<T>::multiply(v1x, v2y);
+    auto const rhs = detail::cross_product<T>::multiply(v2x, v1y);
+    if (lhs < rhs && edge->ring->area() > 0) {
         return true;
-    } else if (cross > 0 && edge->ring->area() < 0) {
+    } else if (rhs < lhs && edge->ring->area() < 0) {
         return true;
     } else {
         return false;
